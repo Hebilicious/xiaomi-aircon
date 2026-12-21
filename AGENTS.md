@@ -21,20 +21,36 @@ proto pins moon and Rust in `.prototools`, and moon runs the tasks. Don't instal
 any other way.
 
 ```sh
-proto install                                   # pinned Rust and moon
-moon run aircon:check aircon:lint aircon:test   # must pass before committing
-moon run aircon:fmt                             # rustfmt
+proto install                                             # pinned Rust and moon
+moon run aircon:check aircon:lint aircon:test aircon:build # must pass before committing
+moon run aircon:fmt                                       # rustfmt
 moon run omarchy:check
-moon run aircon:install                         # ~/.local/bin/aircon
-moon run omarchy:install                        # widget; restarts the Omarchy shell
+moon run aircon:install                                   # ~/.local/bin/aircon
+moon run omarchy:install                                  # widget; restarts the Omarchy shell
 ```
 
 ## Releases
 
-Push a `vX.Y.Z` tag that matches `version` in `crates/aircon/Cargo.toml`. The release workflow
-then builds the Linux (static musl) and macOS binaries, packages the Omarchy widget, and
-publishes them with `SHA256SUMS` as a GitHub release. Asset names have no version in them, so
-the README's `releases/latest/download/...` links keep working.
+Release metadata and OIDC rules live in [`kazix.pkl`](kazix.pkl) (`webhookReleasePr = false`
+because commits come from the private monorepo, `oidcToken = true` for `release.yml`). Keep
+`crates/aircon/Cargo.toml`, `Cargo.lock`, and `omarchy/manifest.json` on the same version and
+push a matching `vX.Y.Z` tag. The release workflow builds the Linux (static musl) and macOS
+binaries, packages the Omarchy widget, exchanges a GitHub Actions OIDC JWT with `kazix-app`
+(`https://kazix-app.hebilicious.workers.dev/token`), and publishes the assets with `SHA256SUMS`
+as a GitHub release. Asset names have no version in them, so the README's
+`releases/latest/download/...` links keep working.
+
+## Skills
+
+Project-local skills live in `.agents/skills/` (with `.claude/skills` symlinked to
+`../.agents/skills`):
+
+- [`implement`](.agents/skills/implement/SKILL.md): workflow, live-AC safeguards, and verification
+- [`pr`](.agents/skills/pr/SKILL.md): PR summary and evidence template
+- [`testing`](.agents/skills/testing/SKILL.md): unit tests, binary smoke checks, and determinism rules
+- [`nestor`](.agents/skills/nestor/SKILL.md): Nestor maintenance, triage, modernization, and releases
+
+For maintenance, issue triage, PRs, modernization and releases, read the [Nestor skill](.agents/skills/nestor/SKILL.md).
 
 ## Rules
 

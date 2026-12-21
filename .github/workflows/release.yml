@@ -22,7 +22,7 @@ jobs:
             runner: macos-latest
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/toolchains
 
@@ -47,7 +47,7 @@ jobs:
           cp target/${{ matrix.target }}/release/aircon LICENSE README.md dist/
           tar -czf aircon-${{ matrix.target }}.tar.gz -C dist aircon LICENSE README.md
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: aircon-${{ matrix.target }}
           path: aircon-${{ matrix.target }}.tar.gz
@@ -55,7 +55,7 @@ jobs:
   omarchy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Package the widget
         run: |
@@ -63,7 +63,7 @@ jobs:
           cp omarchy/manifest.json omarchy/Panel.qml omarchy/install.sh xiaomi-aircon-omarchy/
           tar -czf xiaomi-aircon-omarchy.tar.gz xiaomi-aircon-omarchy
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: xiaomi-aircon-omarchy
           path: xiaomi-aircon-omarchy.tar.gz
@@ -73,19 +73,25 @@ jobs:
     needs: [binary, omarchy]
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Check the tag matches the crate version
+      - name: Check the tag matches the package versions
         run: |
           version=$(grep -m1 '^version = ' crates/aircon/Cargo.toml | cut -d'"' -f2)
           if [[ "${GITHUB_REF_NAME}" != "v${version}" ]]; then
             echo "tag ${GITHUB_REF_NAME} does not match crates/aircon version ${version}" >&2
             exit 1
           fi
+          widget_version=$(jq -r '.version' omarchy/manifest.json)
+          if [[ "${GITHUB_REF_NAME}" != "v${widget_version}" ]]; then
+            echo "tag ${GITHUB_REF_NAME} does not match omarchy/manifest.json version ${widget_version}" >&2
+            exit 1
+          fi
 
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: assets
           merge-multiple: true
@@ -94,7 +100,55 @@ jobs:
         working-directory: assets
         run: sha256sum *.tar.gz > SHA256SUMS
 
+      - name: Exchange OIDC JWT for kazix-app token
+        id: app
+        shell: bash
+        env:
+          OIDC_URL: https://kazix-app.hebilicious.workers.dev
+          OIDC_AUDIENCE: kazix-app
+        run: |
+          set -euo pipefail
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
+            echo "id-token: write permission is required for kazix-app OIDC token exchange" >&2
+            exit 1
+          fi
+          case "$ACTIONS_ID_TOKEN_REQUEST_URL" in
+            *\?*) sep="&" ;;
+            *) sep="?" ;;
+          esac
+          oidc_jwt="$(
+            curl -fsSL \
+              -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}${sep}audience=${OIDC_AUDIENCE}" \
+              | jq -r '.value // empty'
+          )"
+          if [ -z "$oidc_jwt" ]; then
+            echo "Failed to acquire GitHub Actions OIDC token" >&2
+            exit 1
+          fi
+          echo "::add-mask::${oidc_jwt}"
+          minted="$(
+            curl -fsSL -X POST \
+              -H "Authorization: Bearer ${oidc_jwt}" \
+              -H "Content-Type: application/json" \
+              -d "{\"repository\":\"${GITHUB_REPOSITORY}\"}" \
+              "${OIDC_URL%/}/token" \
+              | jq -r '.token // empty'
+          )"
+          if [ -z "$minted" ]; then
+            echo "kazix-app /token exchange returned no token" >&2
+            exit 1
+          fi
+          echo "::add-mask::${minted}"
+          echo "token=${minted}" >> "$GITHUB_OUTPUT"
+
       - name: Publish
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" assets/* --title "${GITHUB_REF_NAME}" --generate-notes
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" --clobber assets/*
+          else
+            gh release create "${GITHUB_REF_NAME}" assets/* --title "${GITHUB_REF_NAME}" --generate-notes
+          fi

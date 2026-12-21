@@ -1,0 +1,60 @@
+amends "package://pkg.pkl-lang.org/github.com/Hebilicious/kazix/kazix@0.6.4#/Kazix.pkl"
+
+base = "origin/main"
+
+packages {
+  ["aircon"] = (module.cargoWorkspacePackage("crates/aircon", "aircon", "Cargo.lock")) {
+    paths {
+      "Cargo.toml"
+      "Cargo.lock"
+      "omarchy/manifest.json"
+      "omarchy/Panel.qml"
+      "omarchy/install.sh"
+    }
+    changelog = "CHANGELOG.md"
+    version {
+      extraFiles {
+        new JsonVersionFile {
+          path = "omarchy/manifest.json"
+          key = "version"
+        }
+      }
+    }
+  }
+  ["tooling"] = module.toolingPackage(new Listing {
+    ".agents/**"
+    ".claude/**"
+    ".github/**"
+    ".moon/**"
+    ".gitignore"
+    ".prototools"
+    "AGENTS.md"
+    "CLAUDE.md"
+    "LICENSE"
+    "README.md"
+    "docs/**"
+    "crates/aircon/moon.yml"
+    "omarchy/moon.yml"
+    "kazix.pkl"
+    "renovate.json"
+  })
+}
+
+release {
+  `package` = "aircon"
+  mode = "deterministic"
+  tag = "v{version}"
+}
+
+app {
+  // Commits are published from the private monorepo with check_last_rev_state = true,
+  // so kazix-app must not push release PRs directly to this output repository.
+  webhookReleasePr = false
+  oidcToken = true
+  allowedRefs {
+    "refs/tags/v*"
+  }
+  allowedWorkflows {
+    ".github/workflows/release.yml"
+  }
+}
